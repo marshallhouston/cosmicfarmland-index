@@ -1,0 +1,6 @@
+/* the golf nav strip on the rounds pages (/golf/rounds), drawn in the rounds pages' own yardage tokens */
+.cf-golf-nav{max-width:1180px;margin:0 auto;padding:16px 16px 0;display:flex;flex-wrap:wrap;gap:4px 18px;font:var(--fine);letter-spacing:var(--track-label)}
+.cf-golf-link{color:var(--ink-2);text-decoration:none;padding:6px 0}
+.cf-golf-link:hover,.cf-golf-link.on{color:var(--hover)}
+.cf-golf-link:focus-visible{outline:1px solid var(--focus);outline-offset:2px}
+@media print{.cf-golf-nav{display:none}}

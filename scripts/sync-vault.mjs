@@ -8,7 +8,7 @@
 //   node scripts/sync-vault.mjs golf        # write one page
 //   node scripts/sync-vault.mjs --check     # report what would be injected, write nothing
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -59,6 +59,7 @@ const strip = (here) => {
   <a class="cf-golf-link cf-home" href="https://cosmicfarmland.wtf">&#8592; cosmic farmland</a>
   ${link('/golf', 'the record')}
   ${link('/golf/best-worst', 'best ball, worst ball')}
+  ${link('/golf/rounds', 'rounds')}
   ${link('/golf/city-am-2026', 'denver city am')}
   ${link('/golf/2026-aurora-city-amateur-golf-tournament', 'aurora city am')}
   ${link('https://rodeo-dunes.cosmicfarmland.wtf', 'rodeo dunes')}
@@ -174,6 +175,29 @@ const PAGES = [
     ],
   },
 ]
+
+// Shot Pattern rounds, built by ~/code/golf-rounds: the list, one page a round, and their design system.
+// Each is one self-contained file with its own design system, so it takes the strip and its skin bare.
+// The vault-relative links between them become the site's pretty urls.
+const ROUNDS = process.env.ROUNDS || join(process.env.HOME, 'code', 'golf-rounds', 'rounds')
+const roundsPage = (slug, src, out, path, links) => ({
+  slug, src, out, skins: ['rounds-skin.css'],
+  steps: [
+    ['favicons + skin stylesheet', (h) => h.replace('</head>', `${headBare('rounds-skin.css')}\n</head>`)],
+    ['canonical', (h) => h.replace('</head>', `${canonical(path)}\n</head>`)],
+    ['golf nav strip', (h) => h.replace(/<body[^>]*>/, (m) => `${m}\n${strip('/golf/rounds')}`)],
+    ['links to pretty urls', links],
+  ],
+})
+if (existsSync(join(ROUNDS, 'index.html'))) {
+  const up = (h) => h.replaceAll('"../design-system/index.html"', '"/golf/rounds/design-system"').replaceAll('"../index.html"', '"/golf/rounds"')
+  PAGES.push(roundsPage('rounds', join(ROUNDS, 'index.html'), pub('golf', 'rounds.html'), '/golf/rounds',
+    (h) => h.replace(/href="([\w-]+)\/index\.html"/g, 'href="/golf/rounds/$1"')))
+  for (const d of readdirSync(ROUNDS, { withFileTypes: true })) {
+    if (!d.isDirectory() || !existsSync(join(ROUNDS, d.name, 'index.html'))) continue
+    PAGES.push(roundsPage('rounds', join(ROUNDS, d.name, 'index.html'), pub('golf', 'rounds', `${d.name}.html`), `/golf/rounds/${d.name}`, up))
+  }
+}
 
 const only = process.argv.slice(2).filter((a) => !a.startsWith('--'))
 const check = process.argv.includes('--check')
