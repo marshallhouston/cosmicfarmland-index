@@ -279,6 +279,11 @@ for(const c of DATA.courses){
   c.parSplit=c.holes.some(h=>h.parSplit);
 }
 
+// every round that shot this raw total, not just the first one found
+function ties(c,raw){
+  const t=c.rounds.filter(r=>r.raw===raw).sort((a,b)=>a.d<b.d?1:-1);
+  return t.map(r=>fdate(r.d)).join(' &middot; ')+(t.length>1?` &middot; <em>${t.length} rounds tie this</em>`:'');
+}
 function rlist(c,idxs){
   return idxs.map(i=>c.rounds[i]).sort((a,b)=>a.d<b.d?1:-1)
     .map(r=>`<b>${fdate(r.d)}</b> ${r.raw!=null?r.raw+' ('+sign(r.rawPar)+')':(r.n===18?'18 holes':'9 holes')}${r.pending?' <span class="flag">not posted</span>':''}`)
@@ -361,8 +366,8 @@ function render(){
     const tiles=[
       tile('Best composite',c.full?`${c.bestTot} <span style="font-size:16px">(${sign(c.bestPar)})</span>`:`${c.bestTot}*`,c.full?'my floor here':`${c.covered} holes covered`),
       tile('Worst composite',c.full?`${c.worstTot} <span style="font-size:16px">(${sign(c.worstPar)})</span>`:`${c.worstTot}*`,c.full?'my ceiling here':`${c.covered} holes covered`),
-      c.lowRound?tile('Best round actually played',`${c.lowRound.raw} <span style="font-size:16px">(${sign(c.lowRound.rawPar)})</span>`,fdate(c.lowRound.d)+(c.gap!=null?` — ${c.gap} above the composite`:'')):'',
-      c.highRound?tile('Worst round actually played',`${c.highRound.raw} <span style="font-size:16px">(${sign(c.highRound.rawPar)})</span>`,fdate(c.highRound.d)):'',
+      c.lowRound?tile('Best round actually played',`${c.lowRound.raw} <span style="font-size:16px">(${sign(c.lowRound.rawPar)})</span>`,ties(c,c.lowRound.raw)+(c.gap!=null?` — ${c.gap} above the composite`:'')):'',
+      c.highRound?tile('Worst round actually played',`${c.highRound.raw} <span style="font-size:16px">(${sign(c.highRound.rawPar)})</span>`,ties(c,c.highRound.raw)):'',
     ].join('');
     return `<div class="course" id="c${i}">
       <div class="chead"><h3>${esc(c.name)}</h3>
