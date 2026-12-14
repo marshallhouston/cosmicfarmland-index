@@ -899,6 +899,14 @@ document.addEventListener('click',e=>{
   if(t) openRound(+t.dataset.rid);
 });
 
+// a tile that drills somewhere: every aggregate gets a path back to its rounds
+function clickTile(k,v,n,go){ const t=el('div','tile'+(go?' click':''),'<div class="k">'+k+'</div><div class="v">'+v+'</div><div class="n">'+n+'</div>');
+  if(go) t.addEventListener('click',go); return t; }
+const goSection=id=>()=>document.querySelector(id).scrollIntoView({behavior:'smooth',block:'center'});
+function goStretch(type){ return ()=>{ SX.type=type; SX.sortKey='val'; $('#sType').value=type; renderStretches();
+  document.querySelector('#stretches').scrollIntoView({behavior:'smooth',block:'start'}); }; }
+const roundsIn=xs=>new Set(xs.map(x=>x.r.id)).size;
+
 /* ============================ compute ============================ */
 function holesOf(rs){ const out=[]; for(const r of rs) for(const h of r.holes) out.push({...h,r}); return out; }
 
@@ -1022,9 +1030,11 @@ function render(){
 /* --- hero --- */
 function renderHero(){
   const rs=VIEW, ds=rs.map(r=>r.diff).filter(v=>v!=null).sort((a,b)=>a-b);
+  // best/worst rank on merit, so scaled rounds (part expected score) sit out; the average keeps them
+  const dm=rs.filter(r=>r.diff!=null&&!r.scaled).map(r=>r.diff).sort((a,b)=>a-b);
   const r18=rs.filter(r=>r.nHoles===18&&r.played===18);
-  const best=ds[0], worst=ds[ds.length-1];
-  const bestR=rs.find(r=>r.diff===best), worstR=rs.find(r=>r.diff===worst);
+  const best=dm[0], worst=dm[dm.length-1];
+  const bestR=rs.find(r=>!r.scaled&&r.diff===best), worstR=rs.find(r=>!r.scaled&&r.diff===worst);
   const carded18=r18.filter(r=>r.holes.length===18);
   const lowToPar=carded18.length?Math.min(...carded18.map(r=>r.toPar)):null;
   const lowR=carded18.find(r=>r.toPar===lowToPar);
@@ -1035,9 +1045,9 @@ function renderHero(){
 
   const tiles=[
     ['Rounds', rs.length, [...new Set(rs.map(r=>r.course))].length+' courses · '+[...new Set(rs.map(r=>r.course+r.tee))].length+' tee setups'],
-    ['Best differential', f1(best), bestR? bestR.course+' · '+shortDate(bestR.date)+tieNote(ds.filter(v=>v===best).length):'', bestR&&bestR.id],
+    ['Best differential', f1(best), bestR? bestR.course+' · '+shortDate(bestR.date)+tieNote(dm.filter(v=>v===best).length):'', bestR&&bestR.id],
     ['Average differential', f1(mean(ds)), 'median '+(!ds.length?'—':f1(ds.length%2?ds[(ds.length-1)/2]:(ds[ds.length/2-1]+ds[ds.length/2])/2))],
-    ['Worst differential', f1(worst), worstR? worstR.course+' · '+shortDate(worstR.date)+tieNote(ds.filter(v=>v===worst).length):'', worstR&&worstR.id]
+    ['Worst differential', f1(worst), worstR? worstR.course+' · '+shortDate(worstR.date)+tieNote(dm.filter(v=>v===worst).length):'', worstR&&worstR.id]
   ];
   const tiles2=[
     ['Lowest 18-hole round', lowToPar==null?'—':sgn(lowToPar)+' to par',
@@ -1062,13 +1072,14 @@ function renderClimb(){
   const under=ALL.filter(r=>r.diff!=null&&r.diff<=TARGET).length;
   const ACSER=anticapSeries(), ACNOW=ACSER[ACSER.length-1];
   const g=$('#climbTiles'); g.innerHTML='';
-  [['Index on GHIN', f1(PROFILE.index), 'revised '+PROFILE.asOf],
+  [['Index on GHIN', f1(PROFILE.index), 'revised '+PROFILE.asOf, goSection('#countingChart')],
    ['All-time low index', f1(PROFILE.allTimeLow), 'set '+fmtDate(PROFILE.allTimeLowDate)+' · 12-month low '+f1(PROFILE.lowIndex)],
    ['Anticap now', ACNOW?f1(ACNOW.anti):'—',
-     ACNOW? 'worst 8 of the last 20 · '+f1(ACNOW.anti-ACNOW.cap)+' above the best 8':'needs 20 posted rounds'],
+     ACNOW? 'worst 8 of the last 20 · '+f1(ACNOW.anti-ACNOW.cap)+' above the best 8':'needs 20 posted rounds', ACNOW&&goSection('#anticapNowTbl')],
    ['Rounds at '+f1(TARGET)+' or better', under,
-     'of '+ALL.filter(r=>r.diff!=null).length+' all time · '+pct(under,ALL.filter(r=>r.diff!=null).length)]]
-  .forEach(([k,v,n])=>g.appendChild(el('div','tile','<div class="k">'+k+'</div><div class="v">'+v+'</div><div class="n">'+n+'</div>')));
+     'of '+ALL.filter(r=>r.diff!=null).length+' all time · '+pct(under,ALL.filter(r=>r.diff!=null).length),
+     under&&(()=>setGroup({key:'target',label:'Differential '+f1(TARGET)+' or better',test:r=>r.diff!=null&&r.diff<=TARGET}))]]
+  .forEach(([k,v,n,go])=>g.appendChild(clickTile(k,v,n,go)));
 
   const box=$('#countingChart'); box.innerHTML='';
   if(!counting.length){ box.innerHTML='<div class="empty">No rounds are flagged as counting in this pull.</div>'; $('#climbNote').textContent=''; return; }
@@ -1158,9 +1169,9 @@ function renderTrend(){
   const hb=$('#histChart'); hb.innerHTML='';
   const hrs=VIEW_NG.filter(r=>r.diff!=null);
   const hmin=Math.min(...hrs.map(r=>r.diff)), hmax=Math.max(...hrs.map(r=>r.diff));
-  const bins=[]; const step=2; const bl=Math.floor(hmin/step)*step, bh=Math.ceil(hmax/step)*step;
+  const bins=[]; const step=2; const bl=Math.floor(hmin/step)*step, bh=Math.floor(hmax/step)*step+step;
   for(let v=bl;v<bh;v+=step) bins.push({lo:v,hi:v+step,n:0});
-  hrs.forEach(r=>{ const b=bins.find(b=>r.diff>=b.lo&&r.diff<b.hi)||bins[bins.length-1]; b.n++; });
+  hrs.forEach(r=>{ bins.find(b=>r.diff>=b.lo&&r.diff<b.hi).n++; });
   const hW=420,hH=210,hP={t:10,r:10,b:36,l:32};
   const hs=SVG(hW,hH); const mx=Math.max(...bins.map(b=>b.n),1);
   const bw=(hW-hP.l-hP.r)/bins.length;
@@ -1182,7 +1193,7 @@ function renderTrend(){
   hs.appendChild(N('line',{x1:hP.l,x2:hW-hP.r,y1:hH-hP.b,y2:hH-hP.b,stroke:'var(--axis)','stroke-width':1}));
   hb.appendChild(hs);
   $('#histTbl').innerHTML=tableFrom([{t:'Differential band'},{t:'Rounds',num:1},{t:'Share',num:1}],
-    bins.filter(b=>b.n).map(b=>[b.lo+' – '+b.hi,b.n,pct(b.n,rs.length)]));
+    bins.filter(b=>b.n).map(b=>[b.lo+' – '+b.hi,b.n,pct(b.n,hrs.length)]));
 
   // rust: gap since the previous round, using the full record so gaps stay true
   const rb=$('#rustChart'); rb.innerHTML='';
@@ -1198,14 +1209,17 @@ function renderTrend(){
   else{
     const W=420,H=210,P={t:12,r:10,b:44,l:32};
     const s3=SVG(W,H);
-    const top=Math.ceil(Math.max(...ract.map(x=>x.avg))+1), bot=Math.max(0,Math.floor(Math.min(...ract.map(x=>x.avg))-1));
+    const top=Math.ceil(Math.max(...ract.map(x=>x.avg))+1), bot=0;
     const bw3=(W-P.l-P.r)/gb.length;
     gb.forEach((x,i)=>{
       const xx=P.l+i*bw3;
       if(x.n){
         const h=((x.avg-bot)/(top-bot))*(H-P.t-P.b);
         const rct=N('rect',{x:xx+3,y:H-P.b-h,width:Math.max(1,bw3-6),height:h,rx:4,fill:'var(--seq-450)'});
-        bindTip(rct,'<b>'+x.k+' since last round</b><br>'+f1(x.avg)+' avg differential<br>'+x.n+' round'+(x.n===1?'':'s'));
+        bindTip(rct,'<b>'+x.k+' since last round</b><br>'+f1(x.avg)+' avg differential<br>'+x.n+' round'+(x.n===1?'':'s')+'<br><span style="opacity:.75">Click to filter to these rounds</span>');
+        rct.style.cursor='pointer';
+        rct.addEventListener('click',()=>setGroup({key:'gap:'+x.k,label:x.k.replace(' days','')+' days since last round',
+          test:r=>gapOf[r.id]!=null&&gapOf[r.id]>=x.lo&&gapOf[r.id]<=x.hi}));
         s3.appendChild(rct);
         const lb=N('text',{x:xx+bw3/2,y:H-P.b-h-5,'text-anchor':'middle',fill:'var(--text-secondary)','font-size':10.5});
         lb.textContent=f1(x.avg); s3.appendChild(lb);
@@ -1227,14 +1241,16 @@ function renderTrend(){
   else{
     const mW=420,mH=210,mP={t:10,r:10,b:36,l:32};
     const ms=SVG(mW,mH); const mmax=Math.max(...act.map(x=>x.avg)), mmin=Math.min(...act.map(x=>x.avg));
-    const top=Math.ceil(mmax+1), bot=Math.max(0,Math.floor(mmin-1));
+    const top=Math.ceil(mmax+1), bot=0;
     const bw2=(mW-mP.l-mP.r)/12;
     byM.forEach((x,i)=>{
       const xx=mP.l+i*bw2;
       if(x.n){
         const h=((x.avg-bot)/(top-bot))*(mH-mP.t-mP.b);
         const rct=N('rect',{x:xx+2,y:mH-mP.b-h,width:Math.max(1,bw2-4),height:h,rx:4,fill:'var(--seq-450)'});
-        s2tip(rct,'<b>'+x.m+'</b><br>'+f1(x.avg)+' avg differential<br>'+x.n+' round'+(x.n===1?'':'s'));
+        s2tip(rct,'<b>'+x.m+'</b><br>'+f1(x.avg)+' avg differential<br>'+x.n+' round'+(x.n===1?'':'s')+'<br><span style="opacity:.75">Click to filter to these rounds</span>');
+        rct.style.cursor='pointer';
+        rct.addEventListener('click',()=>setGroup({key:'month:'+i,label:'Rounds in '+x.m,test:r=>r.m===i+1}));
         ms.appendChild(rct);
         const lb=N('text',{x:xx+bw2/2,y:mH-mP.b-h-5,'text-anchor':'middle',fill:'var(--text-secondary)','font-size':10}); lb.textContent=f1(x.avg); ms.appendChild(lb);
       }
@@ -1339,11 +1355,11 @@ function renderAnticap(){
   const now=SER[SER.length-1], first=SER[0];
   const lowA=SER.reduce((a,b)=>b.anti<a.anti?b:a), hiA=SER.reduce((a,b)=>b.anti>a.anti?b:a);
   const tieLow=SER.filter(p=>Math.abs(p.anti-lowA.anti)<1e-9).length;
-  [['Anticap now', f1(now.anti), 'worst 8 of the last 20 - window closed '+shortDate(now.r.date)],
-   ['Best 8 now', f1(now.cap), 'same 20 rounds - GHIN index '+f1(PROFILE.index)],
-   ['Spread', f1(now.anti-now.cap), 'bad day minus good day'],
-   ['Lowest anticap ever', f1(lowA.anti), shortDate(lowA.r.date)+(tieLow>1?' - '+tieLow+' windows tie this':'')]]
-  .forEach(([k,v,n])=>g.appendChild(el('div','tile','<div class="k">'+k+'</div><div class="v">'+v+'</div><div class="n">'+n+'</div>')));
+  [['Anticap now', f1(now.anti), 'worst 8 of the last 20 - window closed '+shortDate(now.r.date), goSection('#anticapNowTbl')],
+   ['Best 8 now', f1(now.cap), 'same 20 rounds - GHIN index '+f1(PROFILE.index), goSection('#countingChart')],
+   ['Spread', f1(now.anti-now.cap), 'bad day minus good day', goSection('#anticapNowTbl')],
+   ['Lowest anticap ever', f1(lowA.anti), shortDate(lowA.r.date)+(tieLow>1?' - '+tieLow+' windows tie this':''), ()=>openRound(lowA.r.id)]]
+  .forEach(([k,v,n,go])=>g.appendChild(clickTile(k,v,n,go)));
 
   const W=880,H=320,P={t:14,r:16,b:34,l:40};
   const s=SVG(W,H);
@@ -1462,13 +1478,14 @@ function renderRanking(){
     $('#toParTbl').innerHTML=''; $('#diffTbl').innerHTML=''; return; }
 
   // per-round "credit": how many strokes of to-par the rating and slope absorbed
-  const credit=r=>r.toPar-r.diff;
+  // adjusted to par: the differential comes from the adjusted score, so raw to par would fold net-double-bogey caps into the credit
+  const adjPar=r=>r.score-r.parTotal, credit=r=>adjPar(r)-r.diff;
   const best=argBest(rs,credit,1), least=argBest(rs,credit,-1);
   const rankTile=(title,r,val,tail)=>{
     const t=el('div','tile click','<div class="k">'+title+'</div>'+
-      '<div class="v">'+sgn(r.toPar)+' → '+f1(r.diff)+'</div>'+
+      '<div class="v">'+sgn(adjPar(r))+' → '+f1(r.diff)+'</div>'+
       '<div class="n">'+r.course+' · '+shortDate(r.date)+' · rating '+f1(r.cr)+' / slope '+r.sr+
-      '. '+tail.replace('{v}',f1(val))+'</div>');
+      '. '+tail.replace('{v}',f1(val))+(adjPar(r)!==r.toPar?' To par is on the adjusted score; raw it was '+sgn(r.toPar)+'.':'')+'</div>');
     t.setAttribute('data-rid',r.id);
     tiles.appendChild(t);
   };
@@ -1760,14 +1777,15 @@ function renderOutHoles(){
       const label = OX.view==='hole' ? o.course+' #'+o.n
                   : OX.view==='num'  ? 'Hole '+o.n : 'Stroke index '+o.si;
       const sub = OX.view==='hole' ? 'par '+o.par+' · SI '+o.si+' · '+o.tee+' tees' : 'across every course';
-      hot.appendChild(el('div','tile','<div class="k">'+label+'</div><div class="v">'+
-        Math.round(o.rate*100)+'%</div><div class="n">'+o.times+' '+OX_LABELS[OX.type]+' in '+o.plays+
-        ' plays · '+sub+'</div>'));
+      hot.appendChild(clickTile(label, Math.round(o.rate*100)+'%', o.times+' '+OX_LABELS[OX.type]+' in '+o.plays+' plays · '+sub,
+        OX.view==='hole' ? ()=>{ OX.pin=o.k; OX.view='list';
+          $('#oView').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v==='list')); renderOutHoles(); } : null));
     });
   }
 
   /* ---- table ---- */
   if(isList){
+    if(OX.pin&&!meta[OX.pin]) OX.pin=null;   // the pinned hole is outside the current slice
     let list=hits;
     if(OX.pin) list=list.filter(x=>x.kH===OX.pin);
     const total=hits.length, matched=list.length;
@@ -1878,13 +1896,13 @@ function renderNotable(){
   if(bfree) A_.push(card('Longest bogey-free run',streakIn(bfree.item,d=>d<=0).len+' holes',
     roundRef(bfree.item,'from hole '+streakIn(bfree.item,d=>d<=0).start)+tieNote(tieCount(rs,d=>d<=0,streakIn(bfree.item,d=>d<=0).len)),bfree.item.id));
   if(b3) A_.push(card('Best 3-hole stretch <span style="text-transform:none;letter-spacing:0;font-weight:500">(any consecutive 3)</span>',
-    sgn(b3.item.s.s)+' to par', roundRef(b3.item.r,'holes '+b3.item.s.start+'–'+b3.item.s.end)+tieNote(buildStretches(rs,'s3').filter(x=>x.toPar===b3.val).length),b3.item.r.id));
+    sgn(b3.item.s.s)+' to par', roundRef(b3.item.r,'holes '+b3.item.s.start+'–'+b3.item.s.end)+tieNote(roundsIn(buildStretches(rs,'s3').filter(x=>x.toPar===b3.val))),b3.item.r.id));
   if(b9) A_.push(card('Best 9-hole stretch <span style="text-transform:none;letter-spacing:0;font-weight:500">(any consecutive 9)</span>',
-    sgn(b9.item.s.s)+' to par', roundRef(b9.item.r,'holes '+b9.item.s.start+'–'+b9.item.s.end)+tieNote(buildStretches(rs,'s9').filter(x=>x.toPar===b9.val).length),b9.item.r.id));
+    sgn(b9.item.s.s)+' to par', roundRef(b9.item.r,'holes '+b9.item.s.start+'–'+b9.item.s.end)+tieNote(roundsIn(buildStretches(rs,'s9').filter(x=>x.toPar===b9.val))),b9.item.r.id));
   if(w3) A_.push(card('Worst 3-hole stretch <span style="text-transform:none;letter-spacing:0;font-weight:500">(any consecutive 3)</span>',
-    sgn(w3.item.s.s)+' to par', roundRef(w3.item.r,'holes '+w3.item.s.start+'–'+w3.item.s.end)+tieNote(buildStretches(rs,'s3').filter(x=>x.toPar===w3.val).length),w3.item.r.id));
+    sgn(w3.item.s.s)+' to par', roundRef(w3.item.r,'holes '+w3.item.s.start+'–'+w3.item.s.end)+tieNote(roundsIn(buildStretches(rs,'s3').filter(x=>x.toPar===w3.val))),w3.item.r.id));
   if(w9) A_.push(card('Worst 9-hole stretch <span style="text-transform:none;letter-spacing:0;font-weight:500">(any consecutive 9)</span>',
-    sgn(w9.item.s.s)+' to par', roundRef(w9.item.r,'holes '+w9.item.s.start+'–'+w9.item.s.end)+tieNote(buildStretches(rs,'s9').filter(x=>x.toPar===w9.val).length),w9.item.r.id));
+    sgn(w9.item.s.s)+' to par', roundRef(w9.item.r,'holes '+w9.item.s.start+'–'+w9.item.s.end)+tieNote(roundsIn(buildStretches(rs,'s9').filter(x=>x.toPar===w9.val))),w9.item.r.id));
   if(train) A_.push(card('Longest bogey-or-worse run',streakIn(train.item,d=>d>=1).len+' holes',
     roundRef(train.item,'from hole '+streakIn(train.item,d=>d>=1).start)+tieNote(tieCount(rs,d=>d>=1,streakIn(train.item,d=>d>=1).len)),train.item.id));
   A.innerHTML=A_.join('');
@@ -1913,9 +1931,9 @@ function renderNotable(){
     // turnarounds: front → back swing
     const up=argBest(full,r=>F(r)-Bk(r),1), down=argBest(full,r=>Bk(r)-F(r),1);
     if(up&&up.val>0) N_.push(card('Best turnaround front → back', sgn(F(up.item))+' → '+sgn(Bk(up.item)),
-      roundRef(up.item,up.val+' strokes better on the back'),up.item.id));
+      roundRef(up.item,up.val+' strokes better on the back')+tieNote(full.filter(r=>F(r)-Bk(r)===up.val).length),up.item.id));
     if(down&&down.val>0) N_.push(card('Worst turnaround front → back', sgn(F(down.item))+' → '+sgn(Bk(down.item)),
-      roundRef(down.item,down.val+' strokes worse on the back'),down.item.id));
+      roundRef(down.item,down.val+' strokes worse on the back')+tieNote(full.filter(r=>Bk(r)-F(r)===down.val).length),down.item.id));
     N_.push(card('Which nine is better',
       betterFront>betterBack?'Front':betterBack>betterFront?'Back':'Even',
       '<em>'+betterFront+'</em> rounds better on the front, <em>'+betterBack+'</em> better on the back, '+
@@ -1933,51 +1951,42 @@ function renderNotable(){
     T.innerHTML=
       card('Worst → best 3-hole transition', sgn(win.a.toPar)+' → '+sgn(win.b.toPar),
         roundRef(win.r,'holes '+win.a.start+'–'+win.a.end+' into '+win.b.start+'–'+win.b.end+
-          ' · '+win.val+'-stroke gain · '+win.a.seq+' then '+win.b.seq), win.r.id) +
+          ' · '+win.val+'-stroke gain · '+win.a.seq+' then '+win.b.seq)+tieNote(roundsIn(t3.filter(x=>x.val===win.val))), win.r.id) +
       card('Best → worst 3-hole transition', sgn(los.a.toPar)+' → '+sgn(los.b.toPar),
         roundRef(los.r,'holes '+los.a.start+'–'+los.a.end+' into '+los.b.start+'–'+los.b.end+
-          ' · '+(-los.val)+'-stroke loss · '+los.a.seq+' then '+los.b.seq), los.r.id);
+          ' · '+(-los.val)+'-stroke loss · '+los.a.seq+' then '+los.b.seq)+tieNote(roundsIn(t3.filter(x=>x.val===los.val))), los.r.id);
   }
 
   // bounce back / dropoff
-  let bbHit=0,bbOpp=0,drHit=0,drOpp=0,bestBB=null,worstDR=null;
+  let bbHit=0,bbOpp=0,drHit=0,drOpp=0,bestBB=null,worstDR=null; const bbAll=[],drAll=[];
   rs.forEach(r=>{
     for(let i=0;i<r.holes.length-1;i++){
       const a=r.holes[i], b=r.holes[i+1];
       if(b.n!==a.n+1) continue;
       const da=a.raw-a.par, db=b.raw-b.par;
       if(da>=2){ bbOpp++; if(db<=0){ bbHit++;
-        const swing=da-db; if(!bestBB||swing>bestBB.swing) bestBB={r,a,b,da,db,swing}; } }
+        const swing=da-db; bbAll.push({r,swing}); if(!bestBB||swing>bestBB.swing) bestBB={r,a,b,da,db,swing}; } }
       if(da<=-1){ drOpp++; if(db>=2){ drHit++;
-        const swing=db-da; if(!worstDR||swing>worstDR.swing) worstDR={r,a,b,da,db,swing}; } }
+        const swing=db-da; drAll.push({r,swing}); if(!worstDR||swing>worstDR.swing) worstDR={r,a,b,da,db,swing}; } }
     }
   });
-  const nm=d=>({'-3':'Albatross','-2':'Eagle','-1':'Birdie','0':'Par','1':'Bogey','2':'Double','3':'Triple'}[d]||(d>=4?'Quad+':'Par'));
+  const nm=relName;
   const B_=[];
   B_.push(card('Bounce-back rate',pct(bbHit,bbOpp),
     '<em>'+bbHit+' of '+bbOpp+'</em> doubles-or-worse followed by par or better'));
   if(bestBB) B_.push(card('Best bounce-back',nm(bestBB.da)+' → '+nm(bestBB.db),
-    roundRef(bestBB.r,'holes '+bestBB.a.n+'–'+bestBB.b.n+' · '+bestBB.swing+'-stroke swing'),bestBB.r.id));
+    roundRef(bestBB.r,'holes '+bestBB.a.n+'–'+bestBB.b.n+' · '+bestBB.swing+'-stroke swing')+tieNote(roundsIn(bbAll.filter(x=>x.swing===bestBB.swing))),bestBB.r.id));
   B_.push(card('Drop-off rate',pct(drHit,drOpp),
     '<em>'+drHit+' of '+drOpp+'</em> birdies-or-better followed by double or worse'));
   if(worstDR) B_.push(card('Worst drop-off',nm(worstDR.da)+' → '+nm(worstDR.db),
-    roundRef(worstDR.r,'holes '+worstDR.a.n+'–'+worstDR.b.n+' · '+worstDR.swing+'-stroke swing'),worstDR.r.id));
+    roundRef(worstDR.r,'holes '+worstDR.a.n+'–'+worstDR.b.n+' · '+worstDR.swing+'-stroke swing')+tieNote(roundsIn(drAll.filter(x=>x.swing===worstDR.swing))),worstDR.r.id));
   const r18=rs.filter(r=>r.nHoles===18&&r.holes.length===18);
-  if(r18.length){
-    const f9=r=>r.holes.slice(0,9).reduce((a,h)=>a+(h.raw-h.par),0);
-    const bk=r=>r.holes.slice(9).reduce((a,h)=>a+(h.raw-h.par),0);
-    const comeback=argBest(r18,r=>f9(r)-bk(r),1);
-    const collapse=argBest(r18,r=>bk(r)-f9(r),1);
-    if(comeback&&comeback.val>0) B_.push(card('Biggest comeback',sgn(f9(comeback.item))+' → '+sgn(bk(comeback.item)),
-      roundRef(comeback.item,comeback.val+' strokes better on the back nine'),comeback.item.id));
-    if(collapse&&collapse.val>0) B_.push(card('Biggest collapse',sgn(f9(collapse.item))+' → '+sgn(bk(collapse.item)),
-      roundRef(collapse.item,collapse.val+' strokes worse on the back nine'),collapse.item.id));
-  }
   B.innerHTML=B_.join('');
 
   const C_=[];
-  const bestDiff=argBest(rs.filter(r=>r.diff!=null),r=>r.diff,-1);
-  if(bestDiff) C_.push(card('Best round by differential',f1(bestDiff.val),roundRef(bestDiff.item,bestDiff.item.score+' strokes · '+bestDiff.item.tee+' tees')+tieNote(rs.filter(r=>r.diff===bestDiff.val).length),bestDiff.item.id));
+  const merit=rs.filter(r=>r.diff!=null&&!r.scaled);
+  const bestDiff=argBest(merit,r=>r.diff,-1);
+  if(bestDiff) C_.push(card('Best round by differential',f1(bestDiff.val),roundRef(bestDiff.item,bestDiff.item.score+' strokes · '+bestDiff.item.tee+' tees')+tieNote(merit.filter(r=>r.diff===bestDiff.val).length),bestDiff.item.id));
   const mostB=argBest(rs,r=>r.holes.filter(h=>h.raw-h.par<=-1).length,1);
   if(mostB&&mostB.val>0) C_.push(card('Most birdies in a round',mostB.val,roundRef(mostB.item,mostB.item.score+' strokes')+tieNote(rs.filter(r=>r.holes.filter(h=>h.raw-h.par<=-1).length===mostB.val).length),mostB.item.id));
   const mostP=argBest(rs,r=>r.holes.filter(h=>h.raw-h.par<=0).length,1);
@@ -2036,12 +2045,13 @@ function renderCleanRounds(){
     const rated=full.filter(r=>r.sr&&r.cr!=null), dOf=(r,sc)=>(113/r.sr)*(sc-r.cr-(r.pcc||0));
     const capDiff=mean(rated.map(r=>dOf(r,capped(r)))), actDiff=mean(rated.map(r=>dOf(r,rawSum(r))));
     const best=argBest(full,capped,-1);
-    [['Strokes lost to blow-ups', f1(saved), 'per complete 18, beyond a bogey on those holes'],
-     ['Average 18 if capped at bogey', f1(avgCap), 'versus '+f1(avgAct)+' raw — '+f1(avgAct-avgCap)+' strokes better'],
-     ['Average differential if capped', f1(capDiff), 'versus '+f1(actDiff)+' on raw scores — a '+f1(actDiff-capDiff)+' shift'],
+    const blowGroup=()=>setGroup({key:'blowany',label:'Complete 18s with a double or worse',test:r=>r.nHoles===18&&r.holes.length===18&&blow(r)>0});
+    [['Strokes lost to blow-ups', f1(saved), 'per complete 18, beyond a bogey on those holes', blowGroup],
+     ['Average 18 if capped at bogey', f1(avgCap), 'versus '+f1(avgAct)+' raw — '+f1(avgAct-avgCap)+' strokes better', blowGroup],
+     ['Average differential if capped', f1(capDiff), 'versus '+f1(actDiff)+' on raw scores — a '+f1(actDiff-capDiff)+' shift', blowGroup],
      ['Best round if capped', best?capped(best.item):'—',
-      best? best.item.course+' · '+shortDate(best.item.date)+' (played '+rawSum(best.item)+')':'']]
-    .forEach(([k,v,n])=>cf.appendChild(el('div','tile','<div class="k">'+k+'</div><div class="v">'+v+'</div><div class="n">'+n+'</div>')));
+      best? best.item.course+' · '+shortDate(best.item.date)+' (played '+rawSum(best.item)+')'+tieNote(full.filter(r=>capped(r)===best.val).length):'', best&&(()=>openRound(best.item.id))]]
+    .forEach(([k,v,n,go])=>cf.appendChild(clickTile(k,v,n,go)));
   }
 
   // trend of blow-up holes
@@ -2154,7 +2164,8 @@ function renderStretches(){
   const matched=rows.length;
 
   // "best" means lowest to-par for stretches, largest positive swing for turnaround/transition
-  const baseDir = SX.order==='best' ? ((swingType||runType)?-1:1) : ((swingType||runType)?1:-1);
+  const badRun = SX.type==='run:bogey';   // longer is worse, so 'best first' lists the shortest
+  const baseDir = (SX.order==='best' ? ((swingType||runType)?-1:1) : ((swingType||runType)?1:-1)) * (badRun?-1:1);
   const cols = runType
     ? [{k:'val',t:'Length',num:1},{k:'date',t:'Date'},{k:'course',t:'Course'},{k:'tee',t:'Tees'},
        {k:'holes',t:'Holes'},{k:'strokes',t:'Strokes',num:1},{k:'par',t:'Par',num:1},
@@ -2216,10 +2227,10 @@ function renderCourses(){
     const k=r.course+' · '+r.tee; (byT[k]=byT[k]||[]).push(r);
   });
   const mk=(obj,keyLabel)=>Object.entries(obj).map(([k,rs])=>{
-    const ds=rs.map(r=>r.diff).filter(v=>v!=null);
+    const ds=rs.map(r=>r.diff).filter(v=>v!=null), dm=rs.filter(r=>r.diff!=null&&!r.scaled).map(r=>r.diff);
     const carded=rs.filter(r=>r.hasCard);
     const blow=carded.length? mean(carded.map(r=>r.holes.filter(h=>h.raw-h.par>=2).length/r.holes.length*18)) : null;
-    return {k,n:rs.length,avg:mean(ds),best:ds.length?Math.min(...ds):null,worst:ds.length?Math.max(...ds):null,blow,rs};
+    return {k,n:rs.length,avg:mean(ds),best:dm.length?Math.min(...dm):null,worst:dm.length?Math.max(...dm):null,blow,rs};
   }).sort((a,b)=> (b.n-a.n)||((a.avg??99)-(b.avg??99)));
 
   const renderTbl=(id,rows,isTee)=>{
@@ -2242,7 +2253,7 @@ function renderCourses(){
   renderTbl('#teeTbl',mk(byT),true);
 
   const box=$('#courseChart'); box.innerHTML='';
-  const rows=mk(byC).filter(r=>r.n>=3&&r.avg!=null).sort((a,b)=>a.avg-b.avg);
+  const rows=mk(byC).filter(r=>r.n>=3&&r.avg!=null&&r.best!=null).sort((a,b)=>a.avg-b.avg);
   if(!rows.length){ box.innerHTML='<div class="empty">Need a course played 3+ times in this slice.</div>'; return; }
   const rowH=26, W=880, P={t:8,r:56,b:26,l:210}, H=P.t+P.b+rows.length*rowH;
   const s=SVG(W,H);
@@ -2287,11 +2298,11 @@ function renderHoles(){
     const b9=mean(full18.map(r=>r.holes.slice(9).reduce((a,h)=>a+(h.raw-h.par),0)));
     const first3=mean(full18.map(r=>r.holes.slice(0,3).reduce((a,h)=>a+(h.raw-h.par),0)));
     const last3=mean(full18.map(r=>r.holes.slice(15).reduce((a,h)=>a+(h.raw-h.par),0)));
-    [['Front nine',sgn(f1(f9)),'average strokes over par'],
-     ['Back nine',sgn(f1(b9)),'average strokes over par'],
-     ['Opening 3 holes',sgn(f1(first3)),'average strokes over par'],
-     ['Closing 3 holes',sgn(f1(last3)),'average strokes over par']]
-    .forEach(([k,v,n])=>nt.appendChild(el('div','tile','<div class="k">'+k+'</div><div class="v">'+v+'</div><div class="n">'+n+'</div>')));
+    [['Front nine',sgn(f1(f9)),'average strokes over par · every front nine in the stretch explorer',goStretch('front')],
+     ['Back nine',sgn(f1(b9)),'average strokes over par · every back nine in the stretch explorer',goStretch('back')],
+     ['Opening 3 holes',sgn(f1(first3)),'average strokes over par · per-hole breakdown in the chart above',goSection('#holeChart')],
+     ['Closing 3 holes',sgn(f1(last3)),'average strokes over par · per-hole breakdown in the chart above',goSection('#holeChart')]]
+    .forEach(([k,v,n,go])=>nt.appendChild(clickTile(k,v,n,go)));
   }
 
   // nemesis / comfort
