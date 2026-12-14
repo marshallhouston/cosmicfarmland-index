@@ -351,8 +351,7 @@ footer{border-top:1px solid var(--border);padding-top:20px;color:var(--muted);fo
 
   <h3>By differential band — all rounds</h3>
   <p class="lede">These bands are a ladder rather than an even split. <b>Sub 5.0</b> is the goal.
-  <b>5.1–10.1</b> is the ground between that goal and where your index sits today. <b>10.2–9.9</b> is
-  still a single-digit round. <b>10+</b> is everything else. Rounds are placed on their scaled
+  <span id="bucketLede"></span> Rounds are placed on their scaled
   differential, so a short round lands where it actually counts.</p>
   <div class="grid g4" id="bucketTiles"></div>
 </section>
@@ -799,13 +798,15 @@ const REL_D={eagle:-2,birdie:-1,par:0,bogey:1,double:2,triple:3,quad:4};
 
 /* Marshall's own ladder, not an even split. Each cut is a rung:
    the goal · the gap between the goal and today's index · single digits · everything else. */
+// The ladder's middle rung tracks the published index; above 9.9 the single-digit rung disappears.
+const IX=PROFILE.index, IXs=IX.toFixed(1), IXn=(IX+0.1).toFixed(1);
 const BUCKETS=[
   {k:'Sub 5.0', lo:-99, hi:5.0, note:'the goal'},
-  {k:'5.1–10.1', lo:5.0, hi:10.1, note:'between the goal and today\u2019s index'},
-  {k:'10.2–9.9', lo:10.1, hi:9.9, note:'still single digits'},
-  {k:'10+',     lo:9.9, hi:999, note:'everything else'}
+  {k:'5.1–'+IXs, lo:5.0, hi:IX, note:'between the goal and today\u2019s index'},
+  ...(IX<9.9?[{k:IXn+'–9.9', lo:IX, hi:9.9, note:'still single digits'}]:[]),
+  {k:IX<9.9?'10+':IXn+'+', lo:Math.max(IX,9.9), hi:999, note:'everything else'}
 ];
-function bucketOf(d){ if(d==null) return null; for(const b of BUCKETS) if(d>b.lo && d<=b.hi) return b.k; return '10+'; }
+function bucketOf(d){ if(d==null) return null; for(const b of BUCKETS) if(d>b.lo && d<=b.hi) return b.k; return BUCKETS.at(-1).k; }
 const BANDS=[{k:'60s',lo:0,hi:69},{k:'70s',lo:70,hi:79},{k:'80s',lo:80,hi:89},{k:'90s',lo:90,hi:99},{k:'100+',lo:100,hi:999}];
 function bandOf(s){ for(const b of BANDS) if(s>=b.lo&&s<=b.hi) return b.k; return null; }
 
@@ -1436,6 +1437,9 @@ function renderHighlights(){
     bt.appendChild(t);
   });
   const ct=$('#bucketTiles'); ct.innerHTML='';
+  $('#bucketLede').innerHTML='<b>'+BUCKETS[1].k+'</b> is the ground between that goal and where your index sits today. '
+    +(BUCKETS.length>3?'<b>'+BUCKETS[2].k+'</b> is still a single-digit round. ':'')
+    +'<b>'+BUCKETS.at(-1).k+'</b> is everything else.';
   BUCKETS.forEach(b=>{
     const sel=VIEW_NG.filter(r=>bucketOf(r.diff)===b.k);
     const key='bucket:'+b.k;
