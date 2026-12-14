@@ -771,7 +771,9 @@ const ALL = RAW.filter(r=>!EXCL_IDS.has(r.id)).map(r=>{
     parTotal: holes.reduce((a,h)=>a+h.par,0),
     y:+r.d.slice(0,4), m:+r.d.slice(5,7)
   };
-}).sort((a,b)=> a.date<b.date?1:a.date>b.date?-1:0);
+}).sort((a,b)=>-chrono(a,b));
+// oldest first; same-day rounds fall back to GHIN id (posting order) so every view agrees on which came later
+function chrono(a,b){ return a.date<b.date?-1:a.date>b.date?1:a.id-b.id; }
 
 const REL_LABELS=[
   {k:'eagle', label:'Eagle or better', test:d=>d<=-2, color:'var(--u3)'},
@@ -1111,17 +1113,18 @@ function renderClimb(){
   tl.textContent=f1(TARGET)+' pace'; s.appendChild(tl);
   box.appendChild(s);
   const met=counting.filter(r=>r.diff<=TARGET).length;
+  const sl=ALL.map(r=>r.sr).filter(Boolean).sort((a,b)=>a-b), medSlope=sl.length?sl[Math.floor(sl.length/2)]:113;
   $('#climbNote').innerHTML='<b>'+met+' of '+counting.length+'</b> counting rounds are already at '+f1(TARGET)+
     ' or better; the eight average <b>'+f1(avg8)+'</b>. Getting the average to '+f1(TARGET)+
     ' means finding <b>'+f1(avg8-TARGET)+'</b> per counting round — roughly '+
-    f1((avg8-TARGET)*(ALL[0]&&ALL[0].sr?ALL[0].sr:130)/113)+' strokes on a typical card. '+
+    f1((avg8-TARGET)*medSlope/113)+' strokes at your median slope of '+medSlope+'. '+
     'You have gone '+f1(TARGET)+' or better <b>'+under+'</b> times, so the round is in you; '+
     'it is the frequency that has to change, not the ceiling.';
 }
 
 /* --- trend --- */
 function renderTrend(){
-  const rs=[...VIEW].filter(r=>r.diff!=null).sort((a,b)=>a.date<b.date?-1:1);
+  const rs=[...VIEW].filter(r=>r.diff!=null).sort(chrono);
   const box=$('#trendChart'); box.innerHTML='';
   if(rs.length<2){ box.innerHTML='<div class="empty">Not enough rounds in this slice.</div>'; $('#trendTbl').innerHTML=''; return; }
   const W=880,H=300,P={t:14,r:16,b:34,l:40};
@@ -1197,7 +1200,7 @@ function renderTrend(){
 
   // rust: gap since the previous round, using the full record so gaps stay true
   const rb=$('#rustChart'); rb.innerHTML='';
-  const chron=[...ALL].filter(r=>r.diff!=null).sort((a,b)=>a.date<b.date?-1:1);
+  const chron=[...ALL].filter(r=>r.diff!=null).sort(chrono);
   const gapOf={};
   chron.forEach((r,i)=>{ if(i) gapOf[r.id]=Math.round((new Date(r.date)-new Date(chron[i-1].date))/864e5); });
   const GB=[{k:'0–2 days',lo:0,hi:2},{k:'3–6',lo:3,hi:6},{k:'7–13',lo:7,hi:13},
@@ -1332,7 +1335,7 @@ function renderPercentiles(){
 const ACWIN=20, ACTAKE=8;
 function anticapSeries(){
   // ALL is newest-first; walk oldest-first so each point closes one 20-round window
-  const rs=[...ALL].filter(r=>r.diff!=null).sort((a,b)=>a.date<b.date?-1:1);
+  const rs=[...ALL].filter(r=>r.diff!=null).sort(chrono);
   const out=[];
   for(let i=ACWIN-1;i<rs.length;i++){
     const sorted=rs.slice(i-ACWIN+1,i+1).sort((a,b)=>a.diff-b.diff);
@@ -1485,7 +1488,7 @@ function renderRanking(){
     const t=el('div','tile click','<div class="k">'+title+'</div>'+
       '<div class="v">'+sgn(adjPar(r))+' → '+f1(r.diff)+'</div>'+
       '<div class="n">'+r.course+' · '+shortDate(r.date)+' · rating '+f1(r.cr)+' / slope '+r.sr+
-      '. '+tail.replace('{v}',f1(val))+(adjPar(r)!==r.toPar?' To par is on the adjusted score; raw it was '+sgn(r.toPar)+'.':'')+'</div>');
+      '. '+tail.replace('{v}',f1(val))+tieNote(rs.filter(x=>f1(credit(x))===f1(val)).length)+(adjPar(r)!==r.toPar?' To par is on the adjusted score; raw it was '+sgn(r.toPar)+'.':'')+'</div>');
     t.setAttribute('data-rid',r.id);
     tiles.appendChild(t);
   };
@@ -1531,16 +1534,18 @@ function renderRanking(){
   box.appendChild(s);
 
   const mk=(id,sorted)=>{
-    $(id).innerHTML='<thead><tr><th>Date</th><th>Course</th><th class="num">Score</th>'+
-      '<th class="num">To par</th><th class="num">Diff</th><th class="num" title="Strokes the rating and slope absorbed">Credit</th></tr></thead><tbody>'+
+    $(id).innerHTML='<thead><tr><th>Date</th><th>Course</th><th class="num" title="Raw strokes">Score</th>'+
+      '<th class="num" title="Raw strokes to par">To par</th><th class="num">Diff</th>'+
+      '<th class="num" title="To par on the adjusted (net double bogey) score, which is what the differential is built from">Adj. to par</th>'+
+      '<th class="num" title="Adjusted to par minus differential: strokes the rating and slope absorbed">Credit</th></tr></thead><tbody>'+
       sorted.slice(0,15).map(r=>{
         const partial = r.holes.length < r.nHoles;
         return '<tr class="rowlink" data-rid="'+r.id+'"><td>'+shortDate(r.date)+'</td>'+
-        '<td class="name" title="'+r.course+' · '+r.tee+'">'+r.course+'</td><td class="num">'+r.score+'</td>'+
+        '<td class="name" title="'+r.course+' · '+r.tee+'">'+r.course+'</td><td class="num">'+r.rawScore+'</td>'+
         '<td class="num">'+sgn(r.toPar)+(partial?'<span title="'+r.holes.length+' of '+r.nHoles+
           ' holes recorded — to par covers only the holes played" style="color:var(--warning);font-weight:700">*</span>':'')+
         '</td><td class="num"><b>'+f1(r.diff)+'</b></td>'+
-        '<td class="num">'+f1(credit(r))+'</td></tr>';}).join('')+'</tbody>';
+        '<td class="num">'+sgn(adjPar(r))+'</td><td class="num">'+f1(credit(r))+'</td></tr>';}).join('')+'</tbody>';
   };
   mk('#toParTbl',[...rs].sort((a,b)=>a.toPar-b.toPar||a.diff-b.diff));
   mk('#diffTbl',[...rs].sort((a,b)=>a.diff-b.diff||a.toPar-b.toPar));
@@ -1989,10 +1994,10 @@ function renderNotable(){
   if(bestDiff) C_.push(card('Best round by differential',f1(bestDiff.val),roundRef(bestDiff.item,bestDiff.item.score+' strokes · '+bestDiff.item.tee+' tees')+tieNote(merit.filter(r=>r.diff===bestDiff.val).length),bestDiff.item.id));
   const mostB=argBest(rs,r=>r.holes.filter(h=>h.raw-h.par<=-1).length,1);
   if(mostB&&mostB.val>0) C_.push(card('Most birdies in a round',mostB.val,roundRef(mostB.item,mostB.item.score+' strokes')+tieNote(rs.filter(r=>r.holes.filter(h=>h.raw-h.par<=-1).length===mostB.val).length),mostB.item.id));
-  const mostP=argBest(rs,r=>r.holes.filter(h=>h.raw-h.par<=0).length,1);
+  const mostP=argBest(r18,r=>r.holes.filter(h=>h.raw-h.par<=0).length,1);
   if(mostP) C_.push(card('Most pars or better in a round',mostP.val+' of '+mostP.item.holes.length,
     roundRef(mostP.item,mostP.item.score+' strokes · '+mostP.item.holes.filter(h=>h.raw===h.par).length+
-      ' pars, '+mostP.item.holes.filter(h=>h.raw-h.par<=-1).length+' better')+tieNote(rs.filter(r=>r.holes.filter(h=>h.raw-h.par<=0).length===mostP.val).length),mostP.item.id));
+      ' pars, '+mostP.item.holes.filter(h=>h.raw-h.par<=-1).length+' better')+tieNote(r18.filter(r=>r.holes.filter(h=>h.raw-h.par<=0).length===mostP.val).length),mostP.item.id));
   const fewD=argBest(r18,r=>r.holes.filter(h=>h.raw-h.par>=2).length,-1);
   if(fewD) C_.push(card('Fewest blow-ups in an 18',fewD.val+' hole'+(fewD.val===1?'':'s')+' at double+',roundRef(fewD.item,fewD.item.score+' strokes')+tieNote(r18.filter(r=>r.holes.filter(h=>h.raw-h.par>=2).length===fewD.val).length),fewD.item.id));
   const avgBlow=mean(r18.map(r=>r.holes.filter(h=>h.raw-h.par>=2).length));
@@ -2056,7 +2061,7 @@ function renderCleanRounds(){
 
   // trend of blow-up holes
   const box=$('#blowChart'); box.innerHTML='';
-  const rs=[...VIEW.filter(r=>r.nHoles===18&&r.holes.length===18)].sort((a,b)=>a.date<b.date?-1:1);
+  const rs=[...VIEW.filter(r=>r.nHoles===18&&r.holes.length===18)].sort(chrono);
   if(rs.length<2){ box.innerHTML='<div class="empty">Not enough complete 18-hole rounds in this slice.</div>'; $('#blowTbl').innerHTML=''; return; }
   const vals=rs.map(blow);
   const W=880,H=250,P={t:14,r:16,b:34,l:34};
@@ -2229,15 +2234,16 @@ function renderCourses(){
   const mk=(obj,keyLabel)=>Object.entries(obj).map(([k,rs])=>{
     const ds=rs.map(r=>r.diff).filter(v=>v!=null), dm=rs.filter(r=>r.diff!=null&&!r.scaled).map(r=>r.diff);
     const carded=rs.filter(r=>r.hasCard);
-    const blow=carded.length? mean(carded.map(r=>r.holes.filter(h=>h.raw-h.par>=2).length/r.holes.length*18)) : null;
+    const nh=carded.reduce((a,r)=>a+r.holes.length,0);
+    const blow=nh? carded.reduce((a,r)=>a+r.holes.filter(h=>h.raw-h.par>=2).length,0)/nh*18 : null;
     return {k,n:rs.length,avg:mean(ds),best:dm.length?Math.min(...dm):null,worst:dm.length?Math.max(...dm):null,blow,rs};
   }).sort((a,b)=> (b.n-a.n)||((a.avg??99)-(b.avg??99)));
 
   const renderTbl=(id,rows,isTee)=>{
     const t=$(id);
     t.innerHTML='<thead><tr><th>'+(isTee?'Course · tees':'Course')+'</th><th class="num">Rds</th>'+
-      '<th class="num">Avg</th><th class="num">Best</th><th class="num">Worst</th>'+
-      '<th class="num" title="Doubles or worse per 18 holes">Dbl+/18</th></tr></thead><tbody>'+
+      '<th class="num" title="Average differential, every round">Avg</th><th class="num" title="Scaled (short) rounds left out: they are part expected score">Best</th><th class="num" title="Scaled (short) rounds left out: they are part expected score">Worst</th>'+
+      '<th class="num" title="Doubles or worse per 18 holes played, pooled over every hole">Dbl+/18</th></tr></thead><tbody>'+
       rows.map(r=>'<tr data-k="'+r.k.replace(/"/g,'&quot;')+'" class="expandable" title="Click to filter the page to this"><td class="name" title="'+r.k+'">'+r.k+'</td>'+
         '<td class="num">'+r.n+'</td><td class="num">'+f1(r.avg)+'</td>'+
         '<td class="num">'+f1(r.best)+'</td><td class="num">'+f1(r.worst)+'</td>'+
@@ -2317,7 +2323,7 @@ function renderHoles(){
     $(id).innerHTML='<thead><tr><th>'+label+'</th><th class="num">Par</th><th class="num">Plays</th>'+
       '<th class="num">Avg to par</th><th class="num">Dbl+</th><th class="num">Par+</th></tr></thead><tbody>'+
       (rows.length?rows.map(x=>'<tr class="rowlink" data-pin="'+x.key+'" title="Click to list every time you have played this hole">'+
-      '<td class="name" title="'+x.course+' · '+x.tee+'">'+x.course+' <span style="color:var(--muted)">#'+x.n+'</span></td>'+
+      '<td class="name" title="'+x.course+' · '+x.tee+'">'+x.course+' <span style="color:var(--muted)">'+x.tee+' #'+x.n+'</span></td>'+
       '<td class="num">'+x.par+'</td><td class="num">'+x.plays+'</td><td class="num">'+(x.avg>=0?'+':'')+f2(x.avg)+'</td>'+
       '<td class="num">'+x.blow+'</td><td class="num">'+x.good+'</td></tr>').join('')
       :'<tr><td colspan="6" style="color:var(--muted)">Need a hole played 4+ times in this slice.</td></tr>')+'</tbody>';
@@ -2329,8 +2335,9 @@ function renderHoles(){
       document.querySelector('#outHoleTbl').closest('.tablewrap').scrollIntoView({behavior:'smooth',block:'center'});
     }));
   };
-  mkH('#nemesisTbl',list.slice(0,12),'Hardest holes');
-  mkH('#comfortTbl',[...list].reverse().slice(0,12),'Easiest holes');
+  const topN=(xs,n)=>xs.length<=n?xs:xs.filter(x=>Math.abs(x.avg-xs[n-1].avg)<1e-9||xs.indexOf(x)<n);   // ties at the cut stay in
+  mkH('#nemesisTbl',topN(list,12),'Hardest holes');
+  mkH('#comfortTbl',topN([...list].reverse(),12),'Easiest holes');
 }
 function drawOverBars(box,tblId,data,axisLabel,short){
   if(!data.length){ box.innerHTML='<div class="empty">No data in this slice.</div>'; $(tblId).innerHTML=''; return; }
@@ -2373,7 +2380,7 @@ const COLS=[
    sv:r=>r.course,cls:'name'},
   {k:'tee',t:'Tees',v:r=>r.tee,sv:r=>r.tee},
   {k:'nHoles',t:'Holes',v:r=>r.nHoles,sv:r=>r.nHoles,num:1},
-  {k:'score',t:'Score',v:r=>r.score,sv:r=>r.score,num:1},
+  {k:'score',t:'Adj. score',v:r=>r.score,sv:r=>r.score,num:1},
   {k:'toPar',t:'To par',v:r=>r.hasCard?sgn(r.toPar):'—',sv:r=>r.hasCard?r.toPar:999,num:1},
   {k:'diff',t:'Differential',v:r=>f1(r.diff)+
      (r.pending?'<span title="Estimated — not yet posted to GHIN" style="color:var(--warning);font-weight:700">*</span>':'')+
@@ -2472,7 +2479,7 @@ function buildControls(){
     if(!v){S.from='';S.to='';}
     else if(v.startsWith('y')){S.from=v.slice(1)+'-01-01'; S.to=v.slice(1)+'-12-31';}
     else if(v==='l365'){const d=new Date(dates[dates.length-1]); d.setFullYear(d.getFullYear()-1); S.from=d.toISOString().slice(0,10); S.to='';}
-    else {const n=v==='l10'?10:20; const sorted=[...ALL].sort((a,b)=>a.date<b.date?1:-1); S.from=sorted[Math.min(n,sorted.length)-1].date; S.to='';}
+    else {const n=v==='l10'?10:20; const sorted=[...ALL].sort((a,b)=>-chrono(a,b)); S.from=sorted[Math.min(n,sorted.length)-1].date; S.to='';}
     syncControls(); render();
   });
   $('#fReset').addEventListener('click',()=>{S.course='';S.tee='';S.from='';S.to='';S.holes='all';S.group=null;S.expanded.clear();
