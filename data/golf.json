@@ -17,7 +17,7 @@
     {
       "slug": "rounds",
       "kicker": "shot pattern",
-      "name": "every shot, on the map",
+      "name": "rounds visualized",
       "blurb": "rounds from shot pattern drawn over the contours: every shot, the card, and strokes gained by category and per shot, hole by hole.",
       "url": "/golf/rounds"
     },
