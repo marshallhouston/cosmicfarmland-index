@@ -617,7 +617,7 @@ footer{border-top:1px solid var(--border);padding-top:20px;color:var(--muted);fo
   (1 = hardest), its position in the round, and which nine it's on.</p>
   <div class="grid g2">
     <div class="chart">
-      <h4>Strokes over par by stroke index</h4>
+      <h4>Strokes over par by stroke index <span style="font-weight:400;color:var(--muted)">(18-hole cards)</span></h4>
       <p class="cap">Stroke index 1 is the hardest hole on the card, 18 the easiest.</p>
       <div id="siChart"></div>
       <button class="btn tblbtn" data-tbl="siTbl">Table view</button>
@@ -1127,7 +1127,7 @@ function renderClimb(){
 function renderTrend(){
   const rs=[...VIEW].filter(r=>r.diff!=null).sort(chrono);
   const box=$('#trendChart'); box.innerHTML='';
-  if(rs.length<2){ box.innerHTML='<div class="empty">Not enough rounds in this slice.</div>'; $('#trendTbl').innerHTML=''; return; }
+  if(rs.length<2){ box.innerHTML='<div class="empty">Not enough rounds in this slice.</div>'; $('#trendTbl').innerHTML=''; renderDist(); return; }
   const W=880,H=300,P={t:14,r:16,b:34,l:40};
   const s=SVG(W,H);
   const t0=new Date(rs[0].date).getTime(), t1=new Date(rs[rs.length-1].date).getTime();
@@ -1168,10 +1168,15 @@ function renderTrend(){
   $('#trendTbl').innerHTML=tableFrom(
     [{t:'Date'},{t:'Course'},{t:'Tees'},{t:'Score',num:1},{t:'Differential',num:1},{t:'5-rd avg',num:1}],
     rs.map((r,i)=>[fmtDate(r.date),r.course,r.tee,r.score,f1(r.diff),f1(roll[i].v)]).reverse());
-
+  renderDist();
+}
+// histogram, rust and month: run even when the trend line has too few rounds to draw
+function renderDist(){
   // histogram
   const hb=$('#histChart'); hb.innerHTML='';
   const hrs=VIEW_NG.filter(r=>r.diff!=null);
+  if(!hrs.length){ hb.innerHTML='<div class="empty">No rounds in this slice.</div>'; $('#histTbl').innerHTML=''; }
+  else{
   const hmin=Math.min(...hrs.map(r=>r.diff)), hmax=Math.max(...hrs.map(r=>r.diff));
   const bins=[]; const step=2; const bl=Math.floor(hmin/step)*step, bh=Math.floor(hmax/step)*step+step;
   for(let v=bl;v<bh;v+=step) bins.push({lo:v,hi:v+step,n:0});
@@ -1192,12 +1197,13 @@ function renderTrend(){
       hs.appendChild(rct);
       const lb=N('text',{x:x+bw/2,y:y-5,'text-anchor':'middle',fill:'var(--text-secondary)','font-size':10.5}); lb.textContent=b.n; hs.appendChild(lb);
     }
-    if(i%2===0){const tx=N('text',{x:x+bw/2,y:hH-hP.b+16,'text-anchor':'middle',fill:'var(--muted)','font-size':10.5}); tx.textContent=b.lo; hs.appendChild(tx);}
+    if(i%2===0){const tx=N('text',{x:x,y:hH-hP.b+16,'text-anchor':'middle',fill:'var(--muted)','font-size':10.5}); tx.textContent=b.lo; hs.appendChild(tx);}
   });
   hs.appendChild(N('line',{x1:hP.l,x2:hW-hP.r,y1:hH-hP.b,y2:hH-hP.b,stroke:'var(--axis)','stroke-width':1}));
   hb.appendChild(hs);
   $('#histTbl').innerHTML=tableFrom([{t:'Differential band'},{t:'Rounds',num:1},{t:'Share',num:1}],
     bins.filter(b=>b.n).map(b=>[b.lo+' – '+b.hi,b.n,pct(b.n,hrs.length)]));
+  }
 
   // rust: gap since the previous round, using the full record so gaps stay true
   const rb=$('#rustChart'); rb.innerHTML='';
@@ -1593,7 +1599,7 @@ function renderMethod(){
 /* --- par type --- */
 function groupedParChart(target,tblTarget,groups){
   const box=$(target); box.innerHTML='';
-  const live=groups.filter(g=>g.rs.length);
+  const live=groups.map(g=>({...g,rs:g.rs.filter(r=>r.holes.length)})).filter(g=>g.rs.length);
   if(!live.length){ box.innerHTML='<div class="empty">No rounds in this slice.</div>'; $(tblTarget).innerHTML=''; return; }
   const W=420,H=250,P={t:14,r:10,b:44,l:34};
   const s=SVG(W,H);
@@ -1683,7 +1689,7 @@ function renderOutcomes(){
     s.appendChild(N('rect',{x:P.l,y:y+3,width:W-P.l-P.r,height:rh-6,rx:4,fill:'var(--grid)',opacity:.45}));
     if(c[o.k]>0){
       const rct=N('rect',{x:P.l,y:y+3,width:Math.max(2,w),height:rh-6,rx:4,fill:'var(--seq-450)'});
-      bindTip(rct,'<b>'+o.label+'</b><br>'+c[o.k]+' holes · '+pct(c[o.k],n));
+      bindTip(rct,'<b>'+o.label+'</b><br>'+c[o.k]+' hole'+(c[o.k]===1?'':'s')+' · '+pct(c[o.k],n));
       s.appendChild(rct);
     }
     // value label: inside the bar when it fits, otherwise just past its end
@@ -1718,7 +1724,7 @@ function renderOutcomes(){
       bindTip(rct,'<b>Par '+p+' · '+o.label+'</b><br>'+cc[o.k]+' of '+tot+' holes · '+pct(cc[o.k],tot));
       s2.appendChild(rct);
       if(w>34){ const t=N('text',{x:x+w/2,y:y+bh/2+4,'text-anchor':'middle',fill:relInk(REL_D[o.k]),'font-size':10.5,'font-weight':600});
-        t.textContent=pct(cc[o.k],tot).replace('.0',''); s2.appendChild(t); }
+        t.textContent=pct(cc[o.k],tot); s2.appendChild(t); }
       x+=w;
     });
     rowsT.push(['Par '+p,tot,...REL_LABELS.map(o=>cc[o.k]+' ('+pct(cc[o.k],tot)+')')]);
@@ -1746,19 +1752,20 @@ function renderOutHoles(){
   const t=$('#outHoleTbl'), note=$('#oNote'), hot=$('#oHotspots');
   const test=OX_TESTS[OX.type], minPlays=+OX.min;
   const q=OX.q.trim().toLowerCase();
-  const matchQ=r=>!q||(r.course+' '+r.facility+' '+r.tee+' '+r.date).toLowerCase().includes(q);
+  const matchQ=r=>!q||(r.course+' '+r.facility+' '+r.tee+' '+r.date+' '+fmtDate(r.date)).toLowerCase().includes(q);
 
   // one pass: collect matching holes and, in parallel, how often each bucket was played at all
   const hits=[], plays={hole:{},num:{},si:{}}, meta={};
   VIEW.forEach(r=>{
     if(!matchQ(r)) return;
+    if(OX.view==='si' && r.nHoles!==18) return;
     r.holes.forEach(h=>{
       if(OX.par && h.par!==+OX.par) return;
       const kH=r.course+'|'+r.tee+'|'+h.n;
       plays.hole[kH]=(plays.hole[kH]||0)+1;
       plays.num[h.n]=(plays.num[h.n]||0)+1;
       plays.si[h.si]=(plays.si[h.si]||0)+1;
-      if(!meta[kH]) meta[kH]={course:r.course,tee:r.tee,n:h.n,par:h.par,si:h.si};
+      if(!meta[kH]||(meta[kH].nine&&r.nHoles===18)) meta[kH]={course:r.course,tee:r.tee,n:h.n,par:h.par,si:h.si,nine:r.nHoles!==18};
       if(test(h.raw-h.par)) hits.push({r,h,d:h.raw-h.par,kH});
     });
   });
@@ -1807,7 +1814,7 @@ function renderOutHoles(){
       (OX.pin?' on <b>'+meta[OX.pin].course+' #'+meta[OX.pin].n+'</b> <a href="#" id="oUnpin">(show all)</a>':'')+
       (q?' matching “'+OX.q+'”':'')+(matched!==total&&OX.pin?' of '+total.toLocaleString():'')+'. '+
       (matched>OX_LIMIT?'Showing the first <b>'+OX_LIMIT+'</b> by the current sort — narrow with the filters to see the rest.'
-                       :'All of them are listed below.')+' Click a row to open that round.';
+                       :matched?'All of them are listed below.':'')+(matched?' Click a row to open that round.':'');
     t.innerHTML='<thead><tr>'+cols.map(c=>'<th data-k="'+c.k+'" class="'+(c.num?'num':'')+'">'+c.t+
         (OX.sortKey===c.k?' <span class="sortarrow">'+(OX.sortDir>0?'▲':'▼')+'</span>':'')+'</th>').join('')+'</tr></thead><tbody>'+
       (shown.length? shown.map(x=>'<tr class="rowlink" data-rid="'+x.r.id+'">'+
@@ -1839,7 +1846,7 @@ function renderOutHoles(){
     if(p<o) return -1*OX.aggDir; if(p>o) return 1*OX.aggDir; return b.times-a.times;});
   const totalHits=hits.length, listed=rows.reduce((a,o)=>a+o.times,0);
   note.innerHTML='<b>'+totalHits.toLocaleString()+'</b> '+OX_LABELS[OX.type]+(OX.par?' on par '+OX.par+'s':'')+
-    (q?' matching “'+OX.q+'”':'')+', grouped by '+firstCol.toLowerCase()+'. '+
+    (q?' matching “'+OX.q+'”':'')+', grouped by '+firstCol.toLowerCase()+(OX.view==='si'?' (18-hole cards only: a 9-hole card ranks its holes 1–9)':'')+'. '+
     'Only '+(OX.view==='hole'?'holes':'groups')+' played <b>'+minPlays+'+</b> times are listed'+
     (listed<totalHits?', covering '+listed.toLocaleString()+' of them — lower the minimum to include the rest':'')+
     '. Rate is how often that result happens when you play it'+
@@ -1848,7 +1855,7 @@ function renderOutHoles(){
       (OX.aggKey===c.k?' <span class="sortarrow">'+(OX.aggDir>0?'▲':'▼')+'</span>':'')+'</th>').join('')+'</tr></thead><tbody>'+
     (rows.length? rows.map(o=>{
       const label = OX.view==='hole'
-        ? '<span title="'+o.tee+' tees">'+o.course+' <span style="color:var(--muted)">#'+o.n+'</span></span>'
+        ? '<span title="'+o.tee+' tees">'+o.course+' <span style="color:var(--muted)">#'+o.n+' · '+o.tee+'</span></span>'
         : (OX.view==='num'?'Hole '+o.n:'SI '+o.si);
       const bar='<span style="display:inline-block;width:52px;height:6px;border-radius:3px;background:var(--grid);'+
         'vertical-align:1px;margin-right:8px"><span style="display:block;width:'+Math.round(o.rate*52)+
@@ -1859,7 +1866,7 @@ function renderOutHoles(){
         '<td class="num"><b>'+o.times+'</b></td><td class="num">'+o.plays+'</td>'+
         '<td class="num">'+bar+Math.round(o.rate*100)+'%</td></tr>';
     }).join('')
-    : '<tr><td colspan="'+cols.length+'" style="color:var(--muted);padding:26px">Nothing reaches the minimum play count. Lower it or widen the page filters.</td></tr>')+
+    : '<tr><td colspan="'+cols.length+'" style="color:var(--muted);padding:26px">'+(totalHits?'Nothing reaches the minimum play count. Lower it or widen the page filters.':'No results in this slice.')+'</td></tr>')+
     '</tbody>';
   t.querySelectorAll('th').forEach(th=>th.addEventListener('click',()=>{
     const k=th.dataset.k; if(!k) return;
@@ -1883,7 +1890,9 @@ function renderNotable(){
   const rs=VIEW.filter(r=>r.hasCard);
   const A=$('#notableA'), B=$('#notableB'), C=$('#notableC');
   A.innerHTML=B.innerHTML=C.innerHTML='';
-  if(!rs.length){ A.innerHTML='<div class="empty">No carded rounds in this slice.</div>'; return; }
+  if(!rs.length){ A.innerHTML='<div class="empty">No carded rounds in this slice.</div>';
+    $('#notableN').innerHTML=$('#notableT').innerHTML='';
+    renderCleanRounds(); renderNineDist(); return; }
 
   const pars=argBest(rs,r=>streakIn(r,d=>d===0).len,1);
   const birds=argBest(rs,r=>streakIn(r,d=>d<=-1).len,1);
@@ -2166,7 +2175,7 @@ function renderStretches(){
   let rows=buildStretches(VIEW.filter(r=>r.hasCard),SX.type);
   const total=rows.length;
   const q=SX.q.trim().toLowerCase();
-  if(q) rows=rows.filter(x=>(x.r.course+' '+x.r.facility+' '+x.r.tee+' '+x.r.date).toLowerCase().includes(q));
+  if(q) rows=rows.filter(x=>(x.r.course+' '+x.r.facility+' '+x.r.tee+' '+x.r.date+' '+fmtDate(x.r.date)).toLowerCase().includes(q));
   const matched=rows.length;
 
   // "best" means lowest to-par for stretches, largest positive swing for turnaround/transition
@@ -2198,7 +2207,7 @@ function renderStretches(){
     (q?' matching “'+SX.q+'”':'')+' across '+VIEW.filter(r=>r.hasCard).length+' carded rounds'+
     (matched!==total?' (of '+total.toLocaleString()+' before search)':'')+'. '+
     (matched>SX_LIMIT? 'Showing the top <b>'+SX_LIMIT+'</b> by the current sort — narrow with the search box or the page filters to see the rest.'
-                     : 'All of them are listed below.')+' Click a row to open that round.';
+                     :matched?'All of them are listed below.':'')+(matched?' Click a row to open that round.':'');
 
   const cell=x=>{
     const holes='Holes '+x.start+'–'+x.end;
@@ -2260,11 +2269,11 @@ function renderCourses(){
   renderTbl('#teeTbl',mk(byT),true);
 
   const box=$('#courseChart'); box.innerHTML='';
-  const rows=mk(byC).filter(r=>r.n>=3&&r.avg!=null&&r.best!=null).sort((a,b)=>a.avg-b.avg);
+  const rows=mk(byC).filter(r=>r.n>=3&&r.avg!=null).sort((a,b)=>a.avg-b.avg);
   if(!rows.length){ box.innerHTML='<div class="empty">Need a course played 3+ times in this slice.</div>'; return; }
   const rowH=26, W=880, P={t:8,r:56,b:26,l:210}, H=P.t+P.b+rows.length*rowH;
   const s=SVG(W,H);
-  const mn=Math.min(...rows.map(r=>r.best))-1, mx=Math.max(...rows.map(r=>r.avg))+1;
+  const mn=Math.min(...rows.map(r=>r.best??r.avg))-1, mx=Math.max(...rows.map(r=>r.avg))+1;
   const X=v=>P.l+((v-mn)/(mx-mn))*(W-P.l-P.r);
   for(let v=Math.ceil(mn);v<=mx;v+=2){
     s.appendChild(N('line',{x1:X(v),x2:X(v),y1:P.t,y2:H-P.b,stroke:'var(--grid)','stroke-width':1}));
@@ -2278,9 +2287,11 @@ function renderCourses(){
     const rct=N('rect',{x:x0,y:y+6,width:Math.max(2,w),height:rowH-12,rx:4,fill:'var(--seq-450)'});
     bindTip(rct,'<b>'+r.k+'</b><br>'+r.n+' rounds<br>avg '+f1(r.avg)+' · best '+f1(r.best)+' · worst '+f1(r.worst));
     s.appendChild(rct);
+    if(r.best!=null){
     const dot=N('circle',{cx:X(r.best),cy:y+rowH/2,r:5,fill:'var(--series-2)',stroke:'var(--surface-1)','stroke-width':2});
     bindTip(dot,'<b>Best at '+r.k+'</b><br>'+f1(r.best)+' differential');
     s.appendChild(dot);
+    }
     const v=N('text',{x:W-P.r+8,y:y+rowH/2+4,fill:'var(--text-primary)','font-size':11,'font-weight':600}); v.textContent=f1(r.avg); s.appendChild(v);
   });
   box.appendChild(s);
@@ -2290,7 +2301,8 @@ function renderCourses(){
 function renderHoles(){
   const hs=holesOf(VIEW);
   const siBox=$('#siChart'); siBox.innerHTML='';
-  const si=[]; for(let i=1;i<=18;i++){ const sel=hs.filter(h=>h.si===i); si.push({i,n:sel.length,over:mean(sel.map(h=>h.raw-h.par))}); }
+  const hs18=holesOf(VIEW.filter(r=>r.nHoles===18)); // 9-hole cards rank SI 1-9, a different scale
+  const si=[]; for(let i=1;i<=18;i++){ const sel=hs18.filter(h=>h.si===i); si.push({i,n:sel.length,over:mean(sel.map(h=>h.raw-h.par))}); }
   drawOverBars(siBox,'#siTbl',si.filter(x=>x.n>0),'Stroke index','SI');
   const hb=$('#holeChart'); hb.innerHTML='';
   const r18=VIEW.filter(r=>r.nHoles===18);
