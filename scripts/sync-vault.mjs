@@ -76,8 +76,10 @@ const CITY_AM_URL = `${ORIGIN}/golf/city-am-2026`
 // The unversioned photo URL can be pinned to a stale edge-cached response, so
 // the card points at the same versioned URL the page itself renders.
 const CHAMP = 'city-am-2026-champion.jpg'
+// No vault (a cloud session syncing only the rounds): the copy already published is the same photo.
+const champSrc = [join(VAULT, 'denver-city-park-golf-tournament-2026', CHAMP), pub('golf', CHAMP)].find((f) => existsSync(f))
 const champVersion = createHash('sha1')
-  .update(readFileSync(join(VAULT, 'denver-city-park-golf-tournament-2026', CHAMP)))
+  .update(readFileSync(champSrc))
   .digest('hex').slice(0, 8)
 const SHARE_META = `${canonical('/golf/city-am-2026')}
 <meta property="og:type" content="article">
